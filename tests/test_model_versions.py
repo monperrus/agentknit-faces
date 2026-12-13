@@ -224,6 +224,38 @@ def test_route_choices_offer_chat_models_only(tmp_path, monkeypatch) -> None:
     assert entries == ["media"], "an entry with no chat model stays reachable"
 
 
+def test_cached_non_chat_list_falls_back_to_entry_models(tmp_path, monkeypatch) -> None:
+    """A cached list holding only non-chat ids (luj once listed only its
+    speech model) does not hide the chat models the entry declares."""
+    import importlib
+    import json
+
+    db = tmp_path / "endpoints.toml"
+    db.write_text(
+        '[endpoints.luj]\nurl = "https://inference.luj.fr/v1"\n'
+        'type = "chat-completions"\nmodels = ["deepseek-v4-flash"]\n'
+        '[endpoints.fresh]\nurl = "https://f/v1"\ntype = "chat-completions"\n'
+        'models = ["old-chat"]\n'
+    )
+    (tmp_path / "models.json").write_text(json.dumps({
+        "luj": {"models": ["parakeet-tdt-0.6b-v3"]},
+        "fresh": {"models": ["new-chat", "parakeet-tdt-0.6b-v3"]},
+    }))
+    monkeypatch.setenv("INFERENCE_DB", str(db))
+
+    spec = importlib.util.spec_from_file_location(
+        "_face_stale", REPO_ROOT / "agent-kimi-k3-tui-superlean.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+
+    routes = module._route_choices()
+    models = sorted((r["entry_id"], r["model"]) for r in routes if r.get("model"))
+    # the cache wins when it has a chat model; the entry list otherwise.
+    assert models == [("fresh", "new-chat"), ("luj", "deepseek-v4-flash")]
+    assert not [r for r in routes if r["kind"] == "entry"]
+
+
 def test_filter_matches_entry_name_and_host(tmp_path, monkeypatch) -> None:
     """Typing the provider's host or name finds its routes, not only its id:
     ``inference.luj.fr`` finds entry ``luj``."""

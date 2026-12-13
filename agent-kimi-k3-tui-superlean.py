@@ -631,10 +631,14 @@ def _route_choices() -> list[dict]:
         # routes only produced guaranteed-broken sessions.
         if "chat-completions" not in types:
             continue
-        models = (cached.get(entry_id) or {}).get("models") or entry.get("models") or []
+        # A cached list holding only non-chat ids (luj once listed only its
+        # speech model) must not hide the chat models the entry declares.
+        cached_models = [m for m in (cached.get(entry_id) or {}).get("models") or []
+                         if _model_chat_ok(m)]
+        models = cached_models or [m for m in entry.get("models") or []
+                                   if _model_chat_ok(m)]
         if entry.get("list_models", {}).get("unsupported") and not models:
             continue
-        models = [m for m in models if _model_chat_ok(m)]
         if models:
             shadowed = _shadowed_models(models)
             routes.extend({"kind": "model", "entry_id": entry_id, "model": m,
