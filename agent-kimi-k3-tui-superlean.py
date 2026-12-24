@@ -55,6 +55,8 @@ selections count, esc (the gateway default) is not a pick. Routes:
   schema, with the superleanai endpoint chosen by --local.
 * superleanai, fast -- the same gateway and settings with one of Kimi's
   fast models, FAST_MODELS (type "fast" to find them).
+* Cursor -- the Cursor subscription, through ~/bin/cursor-completions.py;
+  the model is ``composer-2.5`` unless $CURSOR_MODEL names another one.
 * anything else -- an inference-db entry (the filter also matches the
   entry's name and url, e.g. ``inference.luj.fr`` finds entry ``luj``); the models offered come from
   inference-db's cached model list (~/.config/inference-db/models.json,
@@ -291,6 +293,25 @@ def _build_entry_schema(entry_id: str, model: str) -> dict:
     return schema
 
 
+# Cursor serves no OpenAI-compatible route: agentknit reaches it through a shim
+# that dresses its native protocol as one chat/completions round.
+CURSOR_SHIM = os.path.expanduser("~/bin/cursor-completions.py")
+CURSOR_MODEL = os.environ.get("CURSOR_MODEL") or "composer-2.5"
+
+
+def _build_cursor_schema(model: str) -> dict:
+    """Same settings as agentknit-cursor.py, which documents their basis."""
+    if not os.path.exists(CURSOR_SHIM):
+        raise RuntimeError(f"missing Cursor shim: {CURSOR_SHIM}")
+    schema = agentknit.load_specification(model, f"run://{CURSOR_SHIM}")
+    schema["command"] = [CURSOR_SHIM, "--model", model]
+    schema["command_timeout"] = 600  # one round boots Cursor's agent harness
+    schema["context_window"] = 200_000
+    schema["reports_prompt_tokens"] = False  # absent from Cursor's protocol
+    schema["display_name"] = f"Cursor {model}"
+    return schema
+
+
 # Model ids that can never carry a chat conversation, by what they are for.
 # Provider catalogs mix generators, audio, retrieval and embedding ids into
 # /models; offering them in the picker is a guaranteed 400/404. Grouped so
@@ -518,6 +539,8 @@ def _route_label(route: dict) -> str:
         if model:
             return f"superleanai → kimi-coding ({FAST_MODELS[model]}: {model})"
         return "superleanai → kimi-coding (logged gateway, Kimi K3)"
+    if route["kind"] == "cursor":
+        return f"Cursor · {route['model']} (subscription)"
     if route["kind"] == "entry":
         return route["entry_id"]
     return f"{route['entry_id']} · {route['model']}"
@@ -543,6 +566,8 @@ def _route_key(route: dict) -> str:
     if route["kind"] == "superleanai":
         # The default route keeps the bare key its recorded picks already use.
         return f"superleanai:{route['model']}" if route.get("model") else "superleanai"
+    if route["kind"] == "cursor":
+        return f"cursor:{route['model']}"
     if route["kind"] == "entry":
         return f"entry:{route['entry_id']}"
     return f"model:{route['entry_id']}:{route['model']}"
@@ -617,7 +642,7 @@ def _picker_order(
 
 
 def _route_choices() -> list[dict]:
-    """First-screen routes: the gateway (default, fast), then one per (entry, model)."""
+    """First-screen routes: the gateway (default, fast), Cursor, then one per (entry, model)."""
     from agentknit import inference_db as idb
 
     import tomllib
@@ -632,6 +657,7 @@ def _route_choices() -> list[dict]:
     routes: list[dict] = [
         {"kind": "superleanai", "provider": PROD_GATEWAY},
         *({"kind": "superleanai", "model": m, "provider": PROD_GATEWAY} for m in FAST_MODELS),
+        {"kind": "cursor", "model": CURSOR_MODEL, "provider": "cursor.sh"},
     ]
     for entry_id in sorted(entries):
         if entry_id == INFERENCE_DB:
@@ -875,6 +901,8 @@ def main() -> int:
                 _wait_for_gateway(gateway_base)
                 print(f"superleanai middleware (production) on {gateway_base}/{PROFILE_NAME}/v1")
             schema = _build_schema(gateway_base, token, route.get("model", MODEL))
+        elif route["kind"] == "cursor":
+            schema = _build_cursor_schema(route["model"])
         else:
             model = route.get("model") or input("model id: ").strip()
             schema = _build_entry_schema(route["entry_id"], model)
