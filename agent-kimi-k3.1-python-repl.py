@@ -464,6 +464,11 @@ def main() -> None:
 
     schema = agentknit.load_specification(MODEL, inference_db=INFERENCE_DB)
     schema["display_name"] = "Kimi K3.1 Pro (Python REPL only)"
+    # Kimi sends its cache fields only on a cache hit and omits them on a
+    # miss, at any prompt size (measured 2026-12-24).  The first call of a
+    # session misses unless a recent one left the shared prefix warm, so
+    # agentknit must read "absent" as 0 cached.
+    schema["reports_cache_on_hit_only"] = True
     schema["context_window"] = 1_048_576
     schema["compaction_trigger_tokens"] = 786_432
     configure_tools(schema)

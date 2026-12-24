@@ -262,6 +262,11 @@ def _build_schema(gateway_base: str, token: str, model: str = MODEL) -> dict:
     schema["key_env"] = "SUPERLEAN_PROXY_TOKEN"
     os.environ["SUPERLEAN_PROXY_TOKEN"] = token
     schema["display_name"] = "Kimi K3 via superleanai"
+    # Kimi sends its cache fields only on a cache hit and omits them on a
+    # miss, at any prompt size (measured 2026-12-24).  The first call of a
+    # session misses unless a recent one left the shared prefix warm, so
+    # agentknit must read "absent" as 0 cached.
+    schema["reports_cache_on_hit_only"] = True
     # Context window measured by llmprobe (reports/k3); K3.1 ids have the
     # same 1 Mi window per the Coding Plan /models endpoint.
     schema["context_window"] = KIMI_CONTEXT_WINDOW
@@ -887,12 +892,9 @@ def main() -> int:
         system_prompt_supplement=_SUPPLEMENT,
         prefill=task,
         strict_cache_proof=strict_cache_proof,
-        # Kimi's Coding Plan only reports cache accounting once the prompt
-        # crosses its minimum cacheable prefix (observed: fields appear from
-        # ~3k prompt tokens; the exact floor is not published, 4096 is a
-        # conservative estimate).  Below that floor the first call exposes no
-        # cache fields, which strict cache-proof mode would misread as broken.
-        min_cacheable_tokens=4096 if route["kind"] == "superleanai" else None,
+        # Kimi caches prefixes in 256-token blocks (measured 2026-12-24: a
+        # 327-token prompt hits 256): below one block no call can hit.
+        min_cacheable_tokens=256 if route["kind"] == "superleanai" else None,
     )
     app.run()
     return 0

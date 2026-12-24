@@ -47,6 +47,11 @@ def main() -> int:
 
     schema = agentknit.load_specification(MODEL, inference_db=INFERENCE_DB)
     schema["display_name"] = "Kimi K3.1 Pro (Kimi Coding Plan)"
+    # Kimi sends its cache fields only on a cache hit and omits them on a
+    # miss, at any prompt size (measured 2026-12-24).  The first call of a
+    # session misses unless a recent one left the shared prefix warm, so
+    # agentknit must read "absent" as 0 cached.
+    schema["reports_cache_on_hit_only"] = True
     # Context window measured by llmprobe (reports/k3).
     schema["context_window"] = 1048576
     # Trigger compaction at 75 % of the window: the last observed prompt plus
@@ -111,11 +116,8 @@ def main() -> int:
         session_id=session_id,
         system_prompt_supplement=_SUPPLEMENT,
         prefill=task,
-        # Kimi's Coding Plan only reports cache accounting once the prompt
-        # crosses its minimum cacheable prefix (observed: fields appear from
-        # ~3k prompt tokens; the exact floor is not published, 4096 is a
-        # conservative estimate).  Below that floor the first call exposes no
-        # cache fields, which strict cache-proof mode would misread as broken.
+        # Kept for agentknit releases that predate reports_cache_on_hit_only:
+        # it lets a first prompt below 4096 tokens pass there.
         min_cacheable_tokens=4096,
     )
     app.run()

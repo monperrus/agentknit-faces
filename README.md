@@ -59,7 +59,7 @@ to print its path, or `--notebook <path>` to choose a different file.
 
 ### Minimum cacheable prompt size
 
-Providers only report cache accounting above a floor, and agentknit's strict
+Providers cache nothing below a floor, and agentknit's strict
 cache-proof mode needs to know it (`min_cacheable_tokens`) so that a
 legitimately uncacheable short prompt is not reported as a caching failure.
 The faces declare the floor in their schema:
@@ -67,7 +67,13 @@ The faces declare the floor in their schema:
 | Backend | Floor | Basis |
 |---|---|---|
 | z.ai (`glm-5.3`, `glm-5.3-flash`) | 66 prompt tokens | measured: prefixes are cached in 64-token blocks; prompt 63/64/65 → `cached_tokens: 0`, prompt 66 → `cached_tokens: 64` |
-| Kimi Coding Plan (`k3`) | 1024 prompt tokens | conservative estimate (floor not published; fields appear from ~3k prompt tokens) |
+| Kimi Coding Plan (`k3`) | 256 prompt tokens | measured: prefixes are cached in 256-token blocks; a 327-token prompt hits 256 |
+
+Kimi also omits its cache fields on every miss instead of sending 0, whatever
+the prompt size, so the Kimi faces declare `reports_cache_on_hit_only`; without
+it a first call that misses aborts with `CacheProofError`. The faces that
+run on the installed agentknit keep a 4096 floor for releases that predate
+that field.
 
 See `tests/test_min_cacheable_tokens.py` for the measurement notes and the
 regression tests.
