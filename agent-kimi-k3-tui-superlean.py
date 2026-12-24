@@ -53,6 +53,8 @@ selections count, esc (the gateway default) is not a pick. Routes:
 
 * superleanai (default) -- this script's usual Kimi-K3-over-gateway
   schema, with the superleanai endpoint chosen by --local.
+* superleanai, fast -- the same gateway and settings with Kimi's
+  ``k3.1-pro-highspeed`` (type "fast" to find it).
 * anything else -- an inference-db entry (the filter also matches the
   entry's name and url, e.g. ``inference.luj.fr`` finds entry ``luj``); the models offered come from
   inference-db's cached model list (~/.config/inference-db/models.json,
@@ -85,6 +87,9 @@ from textual.screen import Screen
 from textual.widgets import Input, Label, ListItem, ListView, Static
 
 MODEL = "k3"
+# Kimi's fast variant, also offered through the gateway (measured 2026-12-24 on
+# the same task: about 70-80 tokens/s, against 35-50 for k3.1-pro).
+FAST_MODEL = "k3.1-pro-highspeed"
 # Production gateway endpoint and K3's temperature=1 quirk come from
 # inference-db (upstream: entry kimi-coding); --local overrides the endpoint.
 INFERENCE_DB = "superleanai-kimi"
@@ -261,7 +266,7 @@ def _build_schema(gateway_base: str, token: str, model: str = MODEL) -> dict:
     schema.pop("auth", None)
     schema["key_env"] = "SUPERLEAN_PROXY_TOKEN"
     os.environ["SUPERLEAN_PROXY_TOKEN"] = token
-    schema["display_name"] = "Kimi K3 via superleanai"
+    schema["display_name"] = ("Kimi K3" if model == MODEL else model) + " via superleanai"
     # Kimi sends its cache fields only on a cache hit and omits them on a
     # miss, at any prompt size (measured 2026-12-24).  The first call of a
     # session misses unless a recent one left the shared prefix warm, so
@@ -506,7 +511,8 @@ def _shadowed_models(models: list[str]) -> set[str]:
 
 def _route_label(route: dict) -> str:
     if route["kind"] == "superleanai":
-        return "superleanai → kimi-coding (logged gateway, Kimi K3)"
+        name = f"fast: {route['model']}" if route.get("model") else "Kimi K3"
+        return f"superleanai → kimi-coding (logged gateway, {name})"
     if route["kind"] == "entry":
         return route["entry_id"]
     return f"{route['entry_id']} · {route['model']}"
@@ -530,7 +536,8 @@ PICK_HISTORY_DAYS = 30
 def _route_key(route: dict) -> str:
     """Stable identity of a route across runs (labels are for humans)."""
     if route["kind"] == "superleanai":
-        return "superleanai"
+        # The default route keeps the bare key its recorded picks already use.
+        return f"superleanai:{route['model']}" if route.get("model") else "superleanai"
     if route["kind"] == "entry":
         return f"entry:{route['entry_id']}"
     return f"model:{route['entry_id']}:{route['model']}"
@@ -605,7 +612,7 @@ def _picker_order(
 
 
 def _route_choices() -> list[dict]:
-    """First-screen routes: the superleanai gateway, then one per (entry, model)."""
+    """First-screen routes: the gateway (default, fast), then one per (entry, model)."""
     from agentknit import inference_db as idb
 
     import tomllib
@@ -617,7 +624,10 @@ def _route_choices() -> list[dict]:
     if cache_path.is_file():
         cached = json.loads(cache_path.read_text())
 
-    routes: list[dict] = [{"kind": "superleanai", "provider": PROD_GATEWAY}]
+    routes: list[dict] = [
+        {"kind": "superleanai", "provider": PROD_GATEWAY},
+        {"kind": "superleanai", "model": FAST_MODEL, "provider": PROD_GATEWAY},
+    ]
     for entry_id in sorted(entries):
         if entry_id == INFERENCE_DB:
             continue
@@ -859,7 +869,7 @@ def main() -> int:
                 gateway_base = PROD_GATEWAY
                 _wait_for_gateway(gateway_base)
                 print(f"superleanai middleware (production) on {gateway_base}/{PROFILE_NAME}/v1")
-            schema = _build_schema(gateway_base, token)
+            schema = _build_schema(gateway_base, token, route.get("model", MODEL))
         else:
             model = route.get("model") or input("model id: ").strip()
             schema = _build_entry_schema(route["entry_id"], model)

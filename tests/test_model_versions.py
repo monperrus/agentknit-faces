@@ -217,7 +217,7 @@ def test_route_choices_offer_chat_models_only(tmp_path, monkeypatch) -> None:
     spec.loader.exec_module(module)
 
     routes = module._route_choices()
-    offered = {r["model"]: r["shadowed"] for r in routes if r.get("model")}
+    offered = {r["model"]: r["shadowed"] for r in routes if r["kind"] == "model"}
     # image and live ids are absent entirely; the older version is only hidden.
     assert offered == {"g-2.5-flash": True, "g-3.8-flash": False}
     entries = [r["entry_id"] for r in routes if r["kind"] == "entry"]
@@ -250,7 +250,7 @@ def test_cached_non_chat_list_falls_back_to_entry_models(tmp_path, monkeypatch) 
     spec.loader.exec_module(module)
 
     routes = module._route_choices()
-    models = sorted((r["entry_id"], r["model"]) for r in routes if r.get("model"))
+    models = sorted((r["entry_id"], r["model"]) for r in routes if r["kind"] == "model")
     # the cache wins when it has a chat model; the entry list otherwise.
     assert models == [("fresh", "new-chat"), ("luj", "deepseek-v4-flash")]
     assert not [r for r in routes if r["kind"] == "entry"]
@@ -294,4 +294,6 @@ def test_filter_matches_entry_name_and_host(tmp_path, monkeypatch) -> None:
     assert shown("deepseek-v4-flash") == [
         "luj · deepseek-v4-flash", "other · deepseek-v4-flash"]
     # the gateway route is findable by its host too.
-    assert shown("superleanai.com") == [module._route_label({"kind": "superleanai"})]
+    assert shown("superleanai.com") == [
+        module._route_label({"kind": "superleanai"}),
+        module._route_label({"kind": "superleanai", "model": module.FAST_MODEL})]
