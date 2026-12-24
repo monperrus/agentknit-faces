@@ -53,8 +53,8 @@ selections count, esc (the gateway default) is not a pick. Routes:
 
 * superleanai (default) -- this script's usual Kimi-K3-over-gateway
   schema, with the superleanai endpoint chosen by --local.
-* superleanai, fast -- the same gateway and settings with Kimi's
-  ``k3.1-pro-highspeed`` (type "fast" to find it).
+* superleanai, fast -- the same gateway and settings with one of Kimi's
+  fast models, FAST_MODELS (type "fast" to find them).
 * anything else -- an inference-db entry (the filter also matches the
   entry's name and url, e.g. ``inference.luj.fr`` finds entry ``luj``); the models offered come from
   inference-db's cached model list (~/.config/inference-db/models.json,
@@ -87,9 +87,12 @@ from textual.screen import Screen
 from textual.widgets import Input, Label, ListItem, ListView, Static
 
 MODEL = "k3"
-# Kimi's fast variant, also offered through the gateway (measured 2026-12-24 on
-# the same task: about 70-80 tokens/s, against 35-50 for k3.1-pro).
-FAST_MODEL = "k3.1-pro-highspeed"
+# Kimi's fast models, also offered through the gateway, with what the picker
+# says about them. The usage cost is Kimi's own, from its /models endpoint.
+FAST_MODELS = {
+    "k3.2-flash": "fast",
+    "k3.1-pro-highspeed": "fast, 2x cost",
+}
 # Production gateway endpoint and K3's temperature=1 quirk come from
 # inference-db (upstream: entry kimi-coding); --local overrides the endpoint.
 INFERENCE_DB = "superleanai-kimi"
@@ -272,8 +275,8 @@ def _build_schema(gateway_base: str, token: str, model: str = MODEL) -> dict:
     # session misses unless a recent one left the shared prefix warm, so
     # agentknit must read "absent" as 0 cached.
     schema["reports_cache_on_hit_only"] = True
-    # Context window measured by llmprobe (reports/k3); K3.1 ids have the
-    # same 1 Mi window per the Coding Plan /models endpoint.
+    # Context window measured by llmprobe (reports/k3); the K3.1 and
+    # K3.2 ids have the same 1 Mi window per the Coding Plan /models endpoint.
     schema["context_window"] = KIMI_CONTEXT_WINDOW
     # Trigger compaction at 75 % of the window: the last observed prompt plus
     # one more assistant reply + tool result must still fit.
@@ -511,8 +514,10 @@ def _shadowed_models(models: list[str]) -> set[str]:
 
 def _route_label(route: dict) -> str:
     if route["kind"] == "superleanai":
-        name = f"fast: {route['model']}" if route.get("model") else "Kimi K3"
-        return f"superleanai → kimi-coding (logged gateway, {name})"
+        model = route.get("model")
+        if model:
+            return f"superleanai → kimi-coding ({FAST_MODELS[model]}: {model})"
+        return "superleanai → kimi-coding (logged gateway, Kimi K3)"
     if route["kind"] == "entry":
         return route["entry_id"]
     return f"{route['entry_id']} · {route['model']}"
@@ -626,7 +631,7 @@ def _route_choices() -> list[dict]:
 
     routes: list[dict] = [
         {"kind": "superleanai", "provider": PROD_GATEWAY},
-        {"kind": "superleanai", "model": FAST_MODEL, "provider": PROD_GATEWAY},
+        *({"kind": "superleanai", "model": m, "provider": PROD_GATEWAY} for m in FAST_MODELS),
     ]
     for entry_id in sorted(entries):
         if entry_id == INFERENCE_DB:

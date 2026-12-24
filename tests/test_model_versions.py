@@ -296,4 +296,4 @@ def test_filter_matches_entry_name_and_host(tmp_path, monkeypatch) -> None:
     # the gateway route is findable by its host too.
     assert shown("superleanai.com") == [
         module._route_label({"kind": "superleanai"}),
-        module._route_label({"kind": "superleanai", "model": module.FAST_MODEL})]
+        *(module._route_label({"kind": "superleanai", "model": m}) for m in module.FAST_MODELS)]

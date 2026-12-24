@@ -1,6 +1,7 @@
-"""The picker offers Kimi's fast model through the superleanai gateway.
+"""The picker offers Kimi's fast models through the superleanai gateway.
 
-Kimi names it `highspeed`, so the label also says "fast": that is what one types.
+Kimi names them `flash` and `highspeed`; the labels also say "fast", which is
+what one types, and that highspeed costs double.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ pytest.importorskip("agentknit_tui")
 
 from test_cache_ttl_seconds import load_face  # noqa: E402
 
-FAST = "k3.1-pro-highspeed"
+FAST = ["k3.2-flash", "k3.1-pro-highspeed"]
 
 
 @pytest.fixture
@@ -25,23 +26,26 @@ def _gateway_routes(face, routes=None):
     return [r for r in routes or face._route_choices() if r["kind"] == "superleanai"]
 
 
-def test_fast_route_is_listed_and_found_by_typing_fast(face):
+def test_fast_routes_are_listed_and_found_by_typing_fast(face):
     routes = face._route_choices()
-    default, fast = _gateway_routes(face, routes)
+    default, *fast = _gateway_routes(face, routes)
     assert "model" not in default and routes[0] is default  # the default stays first
-    assert fast["model"] == FAST
-    assert not fast.get("shadowed")
-    assert routes.index(fast) in face._matching_routes(routes, "kimi fast", {})
-    assert routes.index(fast) in face._matching_routes(routes, "highspeed", {})
+    assert [r["model"] for r in fast] == FAST
+    found = face._matching_routes(routes, "kimi fast", {})
+    assert [routes.index(r) for r in fast] == found[:2]
+    assert "2x" not in face._route_label(fast[0])
+    assert "2x cost" in face._route_label(fast[1])
+    # The 72-column picker shows 66 characters of a label, star included.
+    assert all(len("★ " + face._route_label(r)) <= 66 for r in fast)
 
 
-def test_the_two_gateway_routes_have_separate_pick_histories(face):
-    default, fast = _gateway_routes(face)
+def test_the_gateway_routes_have_separate_pick_histories(face):
+    default, *fast = _gateway_routes(face)
     assert face._route_key(default) == "superleanai"  # existing histories keep counting
-    assert face._route_key(fast) == f"superleanai:{FAST}"
+    assert [face._route_key(r) for r in fast] == [f"superleanai:{m}" for m in FAST]
 
 
-@pytest.mark.parametrize("index, model", [(0, "k3"), (1, FAST)])
+@pytest.mark.parametrize("index, model", [(0, "k3"), (1, FAST[0]), (2, FAST[1])])
 def test_the_picked_model_reaches_the_session(face, monkeypatch, index, model):
     captured = {}
 
