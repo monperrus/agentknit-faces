@@ -36,8 +36,6 @@ _SUPPLEMENT = (
 
 def main() -> None:
     """Dispatch a one-shot task, stdin task, or interactive agent REPL."""
-    # Resume hints must re-invoke this launcher, not the generic agentknit CLI.
-    os.environ["AGENTKNIT_RESUME_COMMAND"] = sys.argv[0]
 
     # The inference-db entry pins the endpoint even when the cached probe
     # spec carries a stale one (e.g. the Azure deployment probed earlier).

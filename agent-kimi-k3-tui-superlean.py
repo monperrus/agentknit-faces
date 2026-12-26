@@ -207,9 +207,6 @@ def _wait_for_gateway(url: str, timeout: float = 15) -> None:
     raise RuntimeError(f"Gateway {url} is not reachable.")
 
 
-# Ensure generated resume commands return to this TUI launcher.
-os.environ["AGENTKNIT_RESUME_COMMAND"] = os.path.realpath(__file__)
-
 sys.path.insert(0, os.path.expanduser("~/workspace/prototypes/agentknit"))
 sys.path.insert(0, os.path.expanduser("~/workspace/prototypes/agentknit-tui"))
 

@@ -22,9 +22,6 @@ MODEL = f"run://{COMPLETIONS_SCRIPT}"
 # Max prompt tokens measured by llmprobe (reports/gpt-5.6-luna).
 CONTEXT_WINDOW = 922000
 
-# Resume hints must re-invoke this launcher, not the generic agentknit CLI.
-os.environ["AGENTKNIT_RESUME_COMMAND"] = sys.argv[0]
-
 import agentknit
 
 

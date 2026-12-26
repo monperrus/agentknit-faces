@@ -460,7 +460,6 @@ def configure_tools(schema: dict[str, Any]) -> None:
 
 def main() -> None:
     """Dispatch a one-shot task, stdin task, or interactive agent REPL."""
-    os.environ["AGENTKNIT_RESUME_COMMAND"] = sys.argv[0]
 
     schema = agentknit.load_specification(MODEL, inference_db=INFERENCE_DB)
     schema["display_name"] = "Kimi K3.1 Pro (Python REPL only)"

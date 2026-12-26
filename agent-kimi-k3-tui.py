@@ -42,8 +42,6 @@ _SUPPLEMENT = (
 
 
 def main() -> int:
-    # Ensure generated resume commands return to this TUI launcher.
-    os.environ["AGENTKNIT_RESUME_COMMAND"] = sys.argv[0]
 
     schema = agentknit.load_specification(MODEL, inference_db=INFERENCE_DB)
     schema["display_name"] = "Kimi K3.1 Pro (Kimi Coding Plan)"

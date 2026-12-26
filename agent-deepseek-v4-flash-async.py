@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Abstract async agent loop — parametrised by model.
 
-Callers must set os.environ["AGENTKNIT_RESUME_COMMAND"] to their own path
-before importing this module, then call main(model).
+Callers call main(model).
 
 Usage (direct):
     agent-deepseek-v4-flash-async --model <model-url> [--context-window N] "<task>"
@@ -11,7 +10,6 @@ Usage (direct):
 
 from __future__ import annotations
 
-import os
 import sys
 
 AGENT_PROBE_DIR = "/home/martin/workspace/prototypes/probe-model-tools"
@@ -418,6 +416,5 @@ if __name__ == "__main__":
     _p.add_argument("--model", required=True)
     _p.add_argument("--context-window", type=int, default=None)
     _known, _rest = _p.parse_known_args()
-    os.environ.setdefault("AGENTKNIT_RESUME_COMMAND", os.path.realpath(__file__))
     sys.argv = [sys.argv[0]] + _rest
     main(_known.model, _known.context_window)

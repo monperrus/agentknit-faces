@@ -46,8 +46,6 @@ _SUPPLEMENT = (
 
 
 def main() -> int:
-    # Resume hints must re-invoke this TUI launcher, not the generic CLI.
-    os.environ["AGENTKNIT_RESUME_COMMAND"] = sys.argv[0]
 
     # The inference-db entry pins the endpoint even when the cached probe
     # spec carries a stale one.

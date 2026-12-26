@@ -21,7 +21,6 @@ os.environ["ANTHROPIC_COMPLETIONS_MODEL"] = "claude-haiku-4.5"  # the run:// chi
 # Claude Haiku's context window (llmprobe has no report for this wrapper;
 # 200k is Anthropic's standard Haiku context size).
 CONTEXT_WINDOW = 200000
-os.environ["AGENTKNIT_RESUME_COMMAND"] = os.path.realpath(__file__)
 
 _spec = importlib.util.spec_from_file_location(
     "_async_agent",

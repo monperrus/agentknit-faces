@@ -36,8 +36,6 @@ _SUPPLEMENT = (
 
 def main() -> None:
     """Dispatch a one-shot task, stdin task, or interactive agent REPL."""
-    # Resume hints must re-invoke this launcher, not the generic agentknit CLI.
-    os.environ["AGENTKNIT_RESUME_COMMAND"] = sys.argv[0]
 
     schema = agentknit.load_specification(MODEL, inference_db=INFERENCE_DB)
     schema["display_name"] = "Kimi K3 (Kimi Coding Plan)"

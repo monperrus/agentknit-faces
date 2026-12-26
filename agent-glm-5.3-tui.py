@@ -51,8 +51,6 @@ _SUPPLEMENT = (
 
 
 def main() -> int:
-    # Resume hints must point here, not at the generic agentknit CLI.
-    os.environ["AGENTKNIT_RESUME_COMMAND"] = sys.argv[0]
 
     # The inference-db entry pins the endpoint even when the cached probe
     # spec carries a stale one, so streaming (and with it the reasoning

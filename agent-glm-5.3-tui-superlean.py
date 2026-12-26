@@ -94,9 +94,6 @@ def _gateway_token() -> str:
     return _keyring_password(KEYRING_SERVICE, KEYRING_USERNAME)
 
 
-# Resume hints must point here, not at the generic agentknit CLI.
-os.environ["AGENTKNIT_RESUME_COMMAND"] = sys.argv[0]
-
 import agentknit
 from agentknit import validate_schema
 from agentknit.exceptions import (

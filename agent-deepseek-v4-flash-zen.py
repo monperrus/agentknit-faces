@@ -17,7 +17,6 @@ import os
 import sys
 
 MODEL = "run:///home/martin/bin/deepseek-v4-flash-completions.py"
-os.environ["AGENTKNIT_RESUME_COMMAND"] = os.path.realpath(__file__)
 
 project_root = os.path.dirname(os.path.realpath(__file__))
 # Only prepend project_root if it contains a local agentknit package — avoids
