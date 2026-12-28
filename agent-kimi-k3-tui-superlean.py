@@ -67,7 +67,9 @@ selections count, esc (the gateway default) is not a pick. Routes:
   (video/image/audio generators, :batch-only ids) are filtered out of
   large catalogs. The schema declares the context window the provider
   states for the model (asked of its models endpoint when the route is
-  picked); a provider that states none leaves agentknit's default.
+  picked), else the window measured for the model's family
+  (_MEASURED_CONTEXT_WINDOWS); a model with neither leaves agentknit's
+  default.
 """
 
 import atexit
@@ -325,17 +327,41 @@ def _declared_context_window(entry_id: str, model: str) -> int | None:
     return None
 
 
+# The context window of the model families a provider states no window for
+# on its models endpoint, as measured against the provider itself: the
+# DeepSeek V4 models accept a 1,048,036-token prompt and reject a ~1.07M one
+# at luj, and answer "longer than the model's context length (1048576
+# tokens)" at Azure (2026-12-28).  A model is matched by the family its id
+# ends with, so a dated id (``deepseek-v4.1-flash-1214``) gets it too.
+_MEASURED_CONTEXT_WINDOWS = {
+    "deepseek-flash": 1_048_576,
+    "deepseek-v4-flash": 1_048_576,
+    "deepseek-v4.1-flash": 1_048_576,
+}
+
+
+def _measured_context_window(model: str) -> int | None:
+    """The measured window of *model*'s family, None when it has none."""
+    name = model.rsplit("/", 1)[-1]
+    for family, window in _MEASURED_CONTEXT_WINDOWS.items():
+        if name == family or name.startswith(family + "-"):
+            return window
+    return None
+
+
 def _build_entry_schema(entry_id: str, model: str) -> dict:
     """Plain agentknit schema for an inference-db entry (no gateway).
 
     The schema declares the window the provider states for the model when it
-    states one: agentknit otherwise assumes 400,000 tokens and compacts at
-    80 % of that, past the real window of the smaller models a catalog offers
-    (gpt-4o, claude-haiku-4.5, mistral-small, kimi's 256k models).
+    states one, else the window measured for the model's family when one is:
+    agentknit otherwise assumes 400,000 tokens and compacts at 80 % of that,
+    past the real window of the smaller models a catalog offers (gpt-4o,
+    claude-haiku-4.5, mistral-small, kimi's 256k models).
     """
     schema = agentknit.load_specification(model, inference_db=entry_id)
     schema["display_name"] = f"{model} via {entry_id}"
-    window = _declared_context_window(entry_id, model)
+    window = (_declared_context_window(entry_id, model)
+              or _measured_context_window(model))
     if window is not None:
         schema["context_window"] = window
     return schema

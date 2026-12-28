@@ -80,15 +80,49 @@ def test_opencode_states_it_as_limit_context(monkeypatch, face):
     assert face._declared_context_window("opencode-zen", "nemotron-3.5-lightning-free") == 262144
 
 
-def test_a_provider_that_states_no_window_leaves_agentknits_default(monkeypatch, face):
-    """Gemini, Hugging Face, luj and the superleanai chat proxy list models
-    without a window; the schema then names none and agentknit's own default
-    applies."""
+def test_a_provider_that_states_no_window_falls_back_to_the_measured_one(monkeypatch, face):
+    """luj lists deepseek-v4.1-flash without a window; the window measured
+    against the provider is declared then."""
     _listing(monkeypatch, face, {"data": [{"id": "deepseek-v4.1-flash", "owned_by": "luj"}]})
     assert face._declared_context_window("luj", "deepseek-v4.1-flash") is None
     _plain_spec(monkeypatch, face)
     schema = face._build_entry_schema("luj", "deepseek-v4.1-flash")
+    assert schema["context_window"] == 1_048_576
+
+
+def test_a_model_with_neither_a_stated_nor_a_measured_window_leaves_agentknits_default(
+        monkeypatch, face):
+    """Gemini, Hugging Face and the superleanai chat proxy list models
+    without a window, and no window is measured for their models: the schema
+    then names none and agentknit's own default applies."""
+    _listing(monkeypatch, face, {"data": [{"id": "models/gemini-2.5-flash"}]})
+    assert face._declared_context_window("gemini", "models/gemini-2.5-flash") is None
+    _plain_spec(monkeypatch, face)
+    schema = face._build_entry_schema("gemini", "models/gemini-2.5-flash")
     assert "context_window" not in schema
+
+
+def test_the_measured_window_matches_a_family_and_its_dated_ids():
+    measured = load_face("agent-kimi-k3-tui-superlean.py")._measured_context_window
+    assert measured("deepseek-v4.1-flash") == 1_048_576
+    assert measured("deepseek-v4.1-flash-1214") == 1_048_576  # a dated id of the family
+    assert measured("deepseek-flash") == 1_048_576
+    # A longer name that merely starts with a family's is another model.
+    assert measured("deepseek-v4.1-flashy") is None
+    assert measured("deepseek-v4-pro") is None
+    assert measured("gpt-4o") is None
+
+
+def test_a_window_the_provider_states_wins_over_the_measured_one(monkeypatch, face):
+    """The provider's own figure is the authority; the table is for when it
+    states none."""
+    # A figure other than the table's tells the two apart.
+    _listing(monkeypatch, face, {"data": [{"id": "deepseek/deepseek-v4.1-flash",
+                                           "context_length": 1_000_000}]})
+    assert face._declared_context_window("openrouter", "deepseek/deepseek-v4.1-flash") == 1_000_000
+    _plain_spec(monkeypatch, face)
+    schema = face._build_entry_schema("openrouter", "deepseek/deepseek-v4.1-flash")
+    assert schema["context_window"] == 1_000_000
 
 
 def test_an_unlisted_model_or_an_unreachable_list_leaves_the_default(monkeypatch, face):
