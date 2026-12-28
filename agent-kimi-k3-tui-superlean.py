@@ -65,7 +65,9 @@ selections count, esc (the gateway default) is not a pick. Routes:
   "messages" (Anthropic) or "responses" (OpenAI Responses, ChatGPT Codex)
   are not offered at all, and models obviously unusable for chat
   (video/image/audio generators, :batch-only ids) are filtered out of
-  large catalogs.
+  large catalogs. The schema declares the context window the provider
+  states for the model (asked of its models endpoint when the route is
+  picked); a provider that states none leaves agentknit's default.
 """
 
 import atexit
@@ -283,10 +285,59 @@ def _build_schema(gateway_base: str, token: str, model: str = MODEL) -> dict:
     return schema
 
 
+def _declared_context_window(entry_id: str, model: str) -> int | None:
+    """The context window the entry's provider states for *model*, in tokens;
+    None when the entry lists no models, lists none for *model*, or states
+    no window (Gemini, Hugging Face, luj and the superleanai chat proxy do
+    not), or when the list cannot be fetched.
+
+    Each provider names the window its own way (``max_context_length`` at
+    Mistral, ``context_length`` at OpenRouter and Kimi, ``max_input_tokens``
+    at Anthropic, ``limit.context`` at OpenCode Zen), so the known field
+    names are read in turn.
+    """
+    from agentknit import inference_db as idb
+
+    try:
+        entry = idb.load_entry(entry_id)
+        url = (entry.get("list_models") or {}).get("url")
+        if not url:
+            return None
+        headers = {"Authorization": f"Bearer {idb.resolve_key(entry)}",
+                   **(entry.get("headers") or {})}
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
+                                    timeout=15) as resp:
+            listing = json.load(resp)
+    except Exception:
+        return None
+    models = listing.get("data") if isinstance(listing, dict) else listing
+    for listed in models if isinstance(models, list) else []:
+        if not isinstance(listed, dict) or listed.get("id") != model:
+            continue
+        for field in ("max_input_tokens", "max_context_length", "context_length",
+                      "context_window"):
+            value = listed.get(field)
+            if isinstance(value, int) and value > 0:
+                return value
+        limit = listed.get("limit")
+        context = limit.get("context") if isinstance(limit, dict) else None
+        return context if isinstance(context, int) and context > 0 else None
+    return None
+
+
 def _build_entry_schema(entry_id: str, model: str) -> dict:
-    """Plain agentknit schema for an inference-db entry (no gateway)."""
+    """Plain agentknit schema for an inference-db entry (no gateway).
+
+    The schema declares the window the provider states for the model when it
+    states one: agentknit otherwise assumes 400,000 tokens and compacts at
+    80 % of that, past the real window of the smaller models a catalog offers
+    (gpt-4o, claude-haiku-4.5, mistral-small, kimi's 256k models).
+    """
     schema = agentknit.load_specification(model, inference_db=entry_id)
     schema["display_name"] = f"{model} via {entry_id}"
+    window = _declared_context_window(entry_id, model)
+    if window is not None:
+        schema["context_window"] = window
     return schema
 
 
