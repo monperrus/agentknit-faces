@@ -107,7 +107,8 @@ def test_shim_comes_right_after_home_bin(face):
     nl, own = face.nono_launch, str(Path.home() / "bin")
     assert nl.search_path(f"/a:{own}:/usr/bin") == f"/a:{own}:{nl.SHIM_DIR}:/usr/bin"
     assert nl.search_path("/usr/bin") == f"{nl.SHIM_DIR}:/usr/bin"
-    assert (nl.SHIM_DIR / "agentknit-tui").resolve() == REPO_ROOT / FACE
+    shim = nl.SHIM_DIR / "agentknit-tui"
+    assert not shim.is_symlink() and os.access(shim, os.X_OK) and FACE in shim.read_text()
 
 
 def test_only_the_key_of_the_route_is_handed_over(face, monkeypatch, tmp_path):
@@ -134,6 +135,39 @@ source = "none"
     monkeypatch.setenv("INFERENCE_DB", str(db))
     assert face._session_items({"kind": "model", "entry_id": "one", "model": "m"}, None) == {("s", "u"): "from-command"}
     assert face._session_items({"kind": "model", "entry_id": "free", "model": "m"}, None) == {}
+
+
+@pytest.mark.parametrize(("bound", "ok"), [
+    ({"keyring_service": "login2", "keyring_username": "other"}, False),
+    ({"inference_db": "kimi-coding"}, False),
+    ({"inference_db": "surplus-min10"}, True),
+    ({"key_env": "SOME_VAR"}, True),
+])
+def test_a_resumed_session_cannot_name_another_key(face, monkeypatch, bound, ok):
+    from agentknit import _core
+
+    monkeypatch.setenv("FACES_TEST_KEY", "k")
+    monkeypatch.setattr(_core, "_bind_schema_to_resumed_session", lambda _s, _i: bound)
+    route = {"kind": "model", "entry_id": "surplus-min10", "model": "m"}
+    if ok:
+        assert face._session_items(route, "sid") == {}  # the fixture's only source is the environment
+    else:
+        with pytest.raises(RuntimeError, match="pick that route"):
+            face._session_items(route, "sid")
+
+
+def test_released_copy_runs_nothing_of_the_workspace(face, monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    top = tmp_path / ".local/lib/released/prototypes"
+    here, workspace = top / "agentknit-faces", tmp_path / "workspace/prototypes"
+    with pytest.raises(SystemExit, match="release-bin"):
+        face._engine_path(here, [])
+    for name in ("agentknit", "agentknit-tui"):
+        (top / name).mkdir(parents=True)
+    path = face._engine_path(here, [str(workspace / "agentknit"), "/usr/lib"])
+    assert path == [str(here), str(top / "agentknit-tui"), str(top / "agentknit"), "/usr/lib"]
+    beside = face._engine_path(workspace / "agentknit-faces", ["/usr/lib"])
+    assert beside[1:3] == [str(workspace / "agentknit-tui"), str(workspace / "agentknit")]
 
 
 def test_key_reaches_a_child_process_through_the_session_keyring(tmp_path):

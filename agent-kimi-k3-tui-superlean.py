@@ -92,6 +92,26 @@ import urllib.request
 from typing import NamedTuple
 from pathlib import Path
 
+
+def _engine_path(here: Path, path: list[str]) -> list[str]:
+    """``sys.path`` with the agentknit and agentknit-tui beside this repository first.
+
+    From its released copy (agent-fleet's release-bin.py), which confined sessions cannot
+    write, the face must run nothing of the workspace, which they can: the directories of the
+    editable installs go, and a missing engine is an error instead of the workspace's.
+    """
+    beside = [here.parent / name for name in ("agentknit-tui", "agentknit")]
+    if here.is_relative_to(Path.home() / ".local" / "lib" / "released"):
+        for repo in beside:
+            if not repo.is_dir():
+                raise SystemExit(f"{repo} is missing: release it with release-bin.py, see README.md")
+        workspace = (Path.home() / "workspace").resolve()
+        path = [d for d in path if d and not Path(d).resolve().is_relative_to(workspace)]
+    return [str(here), *map(str, beside), *path]
+
+
+sys.path[:] = _engine_path(Path(__file__).resolve().parent, sys.path)
+
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Vertical
@@ -216,10 +236,6 @@ def _wait_for_gateway(url: str, timeout: float = 15) -> None:
             time.sleep(0.5)
     raise RuntimeError(f"Gateway {url} is not reachable.")
 
-
-sys.path.insert(0, os.path.expanduser("~/workspace/prototypes/agentknit"))
-sys.path.insert(0, os.path.expanduser("~/workspace/prototypes/agentknit-tui"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agentknit
 from agentknit import validate_schema
@@ -937,8 +953,9 @@ def _run_route_picker(routes: list[dict]) -> dict:
 def _session_items(route: dict, session_id: str | None) -> nono_launch.Items:
     """The keyring items that a confined session on ``route`` needs, read outside the sandbox.
 
-    A resumed session goes on with the endpoint and key it was run on, whatever the route
-    (agentknit's _bind_schema_to_resumed_session), so its key is the one handed over.
+    A resumed session goes on with the key it was run on, whatever the route (agentknit's
+    _bind_schema_to_resumed_session). Confined sessions write the snapshot that names it, so
+    only the key of the route the operator picked is ever read: another one is refused.
     """
     from agentknit import _core, inference_db as idb
 
@@ -947,27 +964,22 @@ def _session_items(route: dict, session_id: str | None) -> nono_launch.Items:
 
         key = os.environ.get("CURSOR_API_KEY") or keyring.get_password("cursor", "api_key")
         return {("cursor", "api_key"): key} if key else {}
-    items: nono_launch.Items = {}
-    if route["kind"] == "superleanai":
-        entry_id, model = INFERENCE_DB, route.get("model", MODEL)
-        items[KEYRING_SERVICE, "SUPERLEAN_API_KEY"] = _api_token()
-    else:
-        entry_id, model = route["entry_id"], route["model"]
-    schema = {"model": model, "inference_db": entry_id,
-              "endpoint": idb.entry_url(idb.load_entry(entry_id), model)}
-    if session_id:
-        schema = _core._bind_schema_to_resumed_session(schema, session_id)
-    if schema.get("keyring_service") and schema.get("keyring_username"):
-        items[schema["keyring_service"], schema["keyring_username"]] = _core._get_key_for_schema(schema)
-    elif schema.get("inference_db") not in (None, INFERENCE_DB) and not schema.get("key_env"):
-        key = _core._get_key_for_schema(schema)
-        sources = idb.load_entry(schema["inference_db"]).get("key") or []
-        # Under the name of every keyring source: the key can come from a file or a command
-        # that the sandbox closes, and the session tries the keyring next.
-        for source in sources:
-            if key and source.get("source") == "keyring":
-                items[source["service"], source["username"]] = key
-    return items
+    superlean = route["kind"] == "superleanai"
+    entry_id, model = (INFERENCE_DB, route.get("model", MODEL)) if superlean else (route["entry_id"], route["model"])
+    entry = idb.load_entry(entry_id)
+    sources = [(s["service"], s["username"]) for s in entry.get("key") or [] if s.get("source") == "keyring"]
+    schema = {"model": model, "inference_db": entry_id, "endpoint": idb.entry_url(entry, model)}
+    bound = _core._bind_schema_to_resumed_session(schema, session_id) if session_id else schema
+    item = (bound.get("keyring_service"), bound.get("keyring_username"))
+    if (item not in sources) if any(item) else bound.get("inference_db") not in (None, entry_id):
+        used = "/".join(map(str, item)) if any(item) else bound["inference_db"]
+        raise RuntimeError(f"session {session_id} ran with the key of {used}: pick that route to resume it")
+    if superlean:
+        return {(KEYRING_SERVICE, "SUPERLEAN_API_KEY"): _api_token()}
+    # Under the name of every keyring source: the key can come from a file or a command that
+    # the sandbox closes, and the session tries the keyring next.
+    key = _core._get_key_for_schema(schema)
+    return dict.fromkeys(sources, key) if key else {}
 
 
 def main() -> int:

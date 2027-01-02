@@ -109,6 +109,17 @@ In a terminal, `agent-kimi-k3-tui-superlean.py` (`~/bin/a`) starts its session c
 route only, in a kernel session keyring (`nono_launch.py`). `--no-sandbox` starts it as before; `--local` needs it.
 Like every confined session, it does not start in the home directory itself.
 
+`~/bin/a` runs from a released copy, which confined sessions cannot write, and so do the two packages it imports.
+After a commit in one of the three repositories, `release-bin.py` (agent-fleet) names it. Read the change, then add `--yes`:
+
+```bash
+cd ~/workspace/prototypes
+release-bin.py agentknit/agentknit/__init__.py agentknit-tui/agentknit_tui/__init__.py
+release-bin.py --allow-workspace-paths a
+```
+
+The only workspace path left in the face is the gateway that `--local` starts.
+
 ## Development
 
 Face files use dashes (`agent-glm-5.3.py`) for direct execution; the wheel

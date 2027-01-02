@@ -1,1 +1,6 @@
-../agent-kimi-k3-tui-superlean.py
+#!/usr/bin/env python3
+"""The name under which nono-agent.py finds the face: see nono_launch.py. A file, as release-bin.py copies no link."""
+import runpy
+from pathlib import Path
+
+runpy.run_path(str(Path(__file__).resolve().parents[1] / "agent-kimi-k3-tui-superlean.py"), run_name="__main__")

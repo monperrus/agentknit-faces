@@ -2,7 +2,7 @@
 
 The face runs twice. Outside, it asks for the route and reads the one API key that route needs, since
 the sandbox reaches no Secret Service. Then it becomes ``nono-agent.py agentknit-tui``, which looks up
-``agentknit-tui`` in $PATH and confines what it finds: ``nono-launch/agentknit-tui``, a link to the face,
+``agentknit-tui`` in $PATH and confines what it finds: ``nono-launch/agentknit-tui``, which runs the face,
 which reads its route from ``--route`` and starts the session.
 
 The key goes in a new kernel session keyring, under the names of its usual keyring item, where the
