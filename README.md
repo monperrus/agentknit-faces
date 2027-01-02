@@ -104,6 +104,11 @@ wheel and are symlinked into `~/bin` locally:
 | `agent-deepseek-v4-flash-async.py` | Abstract async agent loop, parametrised by model |
 | `agent-claude-haiku-async.py` | Claude Haiku (via claude.ai OAuth), agent-workflow wrapped |
 
+In a terminal, `agent-kimi-k3-tui-superlean.py` (`~/bin/a`) starts its session confined by nono, through
+`~/bin/nono-agent.py` at level `secure`. The route is picked outside, and the session gets the API key of that
+route only, in a kernel session keyring (`nono_launch.py`). `--no-sandbox` starts it as before; `--local` needs it.
+Like every confined session, it does not start in the home directory itself.
+
 ## Development
 
 Face files use dashes (`agent-glm-5.3.py`) for direct execution; the wheel

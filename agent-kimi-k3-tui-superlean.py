@@ -44,6 +44,12 @@ Usage:
     agent-kimi-k3-tui-superlean.py --no-strict-cache-proof   # tolerate an endpoint
                                                              # that reports no cache
                                                              # accounting
+    agent-kimi-k3-tui-superlean.py --no-sandbox       # start without nono
+
+In a terminal the session starts confined by nono, at nono-agent.py's level
+``secure`` (see nono_launch.py): the route is picked outside, and the session
+gets the API key of that route only. ``--local`` needs ``--no-sandbox``, since
+the sandbox closes the loopback ports.
 
 The first screen asks which inference provider / model to use; the five
 routes picked most often in the last 7 days are listed first (marked with a
@@ -213,6 +219,7 @@ def _wait_for_gateway(url: str, timeout: float = 15) -> None:
 
 sys.path.insert(0, os.path.expanduser("~/workspace/prototypes/agentknit"))
 sys.path.insert(0, os.path.expanduser("~/workspace/prototypes/agentknit-tui"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agentknit
 from agentknit import validate_schema
@@ -224,6 +231,8 @@ from agentknit.exceptions import (
     RateLimitError,
 )
 from agentknit_tui import AgentTUI
+
+import nono_launch
 
 
 _home = os.path.expanduser("~")
@@ -925,7 +934,44 @@ def _run_route_picker(routes: list[dict]) -> dict:
     return app.return_value or {"kind": "superleanai"}
 
 
+def _session_items(route: dict, session_id: str | None) -> nono_launch.Items:
+    """The keyring items that a confined session on ``route`` needs, read outside the sandbox.
+
+    A resumed session goes on with the endpoint and key it was run on, whatever the route
+    (agentknit's _bind_schema_to_resumed_session), so its key is the one handed over.
+    """
+    from agentknit import _core, inference_db as idb
+
+    if route["kind"] == "cursor":
+        import keyring
+
+        key = os.environ.get("CURSOR_API_KEY") or keyring.get_password("cursor", "api_key")
+        return {("cursor", "api_key"): key} if key else {}
+    items: nono_launch.Items = {}
+    if route["kind"] == "superleanai":
+        entry_id, model = INFERENCE_DB, route.get("model", MODEL)
+        items[KEYRING_SERVICE, "SUPERLEAN_API_KEY"] = _api_token()
+    else:
+        entry_id, model = route["entry_id"], route["model"]
+    schema = {"model": model, "inference_db": entry_id,
+              "endpoint": idb.entry_url(idb.load_entry(entry_id), model)}
+    if session_id:
+        schema = _core._bind_schema_to_resumed_session(schema, session_id)
+    if schema.get("keyring_service") and schema.get("keyring_username"):
+        items[schema["keyring_service"], schema["keyring_username"]] = _core._get_key_for_schema(schema)
+    elif schema.get("inference_db") not in (None, INFERENCE_DB) and not schema.get("key_env"):
+        key = _core._get_key_for_schema(schema)
+        sources = idb.load_entry(schema["inference_db"]).get("key") or []
+        # Under the name of every keyring source: the key can come from a file or a command
+        # that the sandbox closes, and the session tries the keyring next.
+        for source in sources:
+            if key and source.get("source") == "keyring":
+                items[source["service"], source["username"]] = key
+    return items
+
+
 def main() -> int:
+    route = nono_launch.confined_route()
     local = "--local" in sys.argv
     non_interactive = "--non-interactive" in sys.argv
     session_id = None
@@ -949,7 +995,20 @@ def main() -> int:
         task_args.append(argument)
     task = " ".join(task_args)
 
-    route = _run_route_picker(_route_choices())
+    confine = route is None and nono_launch.wanted(sys.argv)
+    if confine and local:
+        print("--local needs --no-sandbox: the sandbox closes the loopback ports", file=sys.stderr)
+        return 2
+    if route is None:
+        route = _run_route_picker(_route_choices())
+    if confine:
+        try:
+            if route["kind"] == "entry":
+                route = {**route, "model": input("model id: ").strip()}
+            nono_launch.start(route, _session_items(route, session_id))
+        except (AuthenticationError, AgentSpecInvalidError, RuntimeError, OSError, ImportError) as exc:
+            print(f"not started in the sandbox: {exc}", file=sys.stderr)
+            return 2
 
     # Strict cache proof is Kimi's guarantee: the coding-plan API reports
     # cached_tokens on every call once the prefix floor is crossed.  Other
