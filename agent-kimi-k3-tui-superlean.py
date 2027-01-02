@@ -63,6 +63,9 @@ selections count, esc (the gateway default) is not a pick. Routes:
   fast models, FAST_MODELS (type "fast" to find them).
 * Cursor -- the Cursor subscription, through ~/bin/cursor-completions.py;
   the model is ``composer-2.5`` unless $CURSOR_MODEL names another one.
+* openai-codex-plan -- the ChatGPT (Codex) plan, one route per current model
+  of Codex's own list (~/.codex/models_cache.json), through
+  ~/bin/openai-completions.py, which uses the login of `codex login`.
 * anything else -- an inference-db entry (the filter also matches the
   entry's name and url, e.g. ``inference.luj.fr`` finds entry ``luj``); the models offered come from
   inference-db's cached model list (~/.config/inference-db/models.json,
@@ -411,6 +414,35 @@ def _build_cursor_schema(model: str) -> dict:
     return schema
 
 
+# The ChatGPT (Codex) plan speaks the Responses API only: the command translates.
+# agent-gpt-6.1-terra-codex.py documents the measurements behind these settings.
+CODEX_COMMAND = os.path.expanduser("~/bin/openai-completions.py")
+CODEX_MODELS_CACHE = os.path.expanduser("~/.codex/models_cache.json")
+CODEX_FALLBACK = {"gpt-6.1-terra": 500_000}  # without a readable list
+
+
+def _codex_models() -> dict[str, int]:
+    """Model -> context window, as codex last listed them for this login."""
+    try:
+        with open(CODEX_MODELS_CACHE, encoding="utf-8") as f:
+            listed = json.load(f)["models"]
+        found = {m["slug"]: int(m["context_window"]) for m in listed if m.get("visibility", "list") == "list"}
+    except (OSError, ValueError, KeyError, TypeError):
+        found = {}
+    return found or CODEX_FALLBACK
+
+
+def _build_codex_schema(model: str, window: int) -> dict:
+    if not os.path.exists(CODEX_COMMAND):
+        raise RuntimeError(f"missing {CODEX_COMMAND}")
+    schema = agentknit.load_specification(model, f"run://{CODEX_COMMAND}")
+    schema["command"] = [CODEX_COMMAND, "--model", model]
+    schema["context_window"] = window
+    schema["min_cacheable_tokens"] = 1027
+    schema["display_name"] = f"{model} (ChatGPT plan)"
+    return schema
+
+
 # Model ids that can never carry a chat conversation, by what they are for.
 # Provider catalogs mix generators, audio, retrieval and embedding ids into
 # /models; offering them in the picker is a guaranteed 400/404. Grouped so
@@ -640,6 +672,8 @@ def _route_label(route: dict) -> str:
         return "superleanai → kimi-coding (logged gateway, Kimi K3)"
     if route["kind"] == "cursor":
         return f"Cursor · {route['model']} (subscription)"
+    if route["kind"] == "codex":
+        return f"openai-codex-plan · {route['model']} (subscription)"
     if route["kind"] == "entry":
         return route["entry_id"]
     return f"{route['entry_id']} · {route['model']}"
@@ -667,6 +701,8 @@ def _route_key(route: dict) -> str:
         return f"superleanai:{route['model']}" if route.get("model") else "superleanai"
     if route["kind"] == "cursor":
         return f"cursor:{route['model']}"
+    if route["kind"] == "codex":
+        return f"codex:{route['model']}"
     if route["kind"] == "entry":
         return f"entry:{route['entry_id']}"
     return f"model:{route['entry_id']}:{route['model']}"
@@ -741,7 +777,7 @@ def _picker_order(
 
 
 def _route_choices() -> list[dict]:
-    """First-screen routes: the gateway (default, fast), Cursor, then one per (entry, model)."""
+    """First-screen routes: the gateway (default, fast), Cursor, the Codex plan, then one per (entry, model)."""
     from agentknit import inference_db as idb
 
     import tomllib
@@ -758,6 +794,10 @@ def _route_choices() -> list[dict]:
         *({"kind": "superleanai", "model": m, "provider": PROD_GATEWAY} for m in FAST_MODELS),
         {"kind": "cursor", "model": CURSOR_MODEL, "provider": "cursor.sh"},
     ]
+    codex = _codex_models()
+    old = _shadowed_models(list(codex))
+    routes += [{"kind": "codex", "model": m, "window": window, "shadowed": m in old,
+                "provider": "openai chatgpt.com"} for m, window in codex.items()]
     for entry_id in sorted(entries):
         if entry_id == INFERENCE_DB:
             continue
@@ -959,6 +999,8 @@ def _session_items(route: dict, session_id: str | None) -> nono_launch.Items:
     """
     from agentknit import _core, inference_db as idb
 
+    if route["kind"] == "codex":
+        return {}  # the command reads ~/.codex/auth.json, which the sandbox leaves open
     if route["kind"] == "cursor":
         import keyring
 
@@ -1048,6 +1090,8 @@ def main() -> int:
             schema = _build_schema(gateway_base, token, route.get("model", MODEL))
         elif route["kind"] == "cursor":
             schema = _build_cursor_schema(route["model"])
+        elif route["kind"] == "codex":
+            schema = _build_codex_schema(route["model"], route["window"])
         else:
             model = route.get("model") or input("model id: ").strip()
             schema = _build_entry_schema(route["entry_id"], model)
